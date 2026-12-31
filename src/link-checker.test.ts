@@ -557,3 +557,50 @@ test('checkLinks - translationSiblings resolves a bare relative link from the co
   expect(message).toContain('- /about from ')
   expect(message).not.toContain('- /fr/about from ')
 })
+
+test('checkLinks - a trailing slash needs a directory index, not a same-named .html page', async () => {
+  await mkdir(path.join(TEST_DIR, 'event'), { recursive: true })
+  await writeFile(path.join(TEST_DIR, 'about.html'), '<h2 id="team">Team</h2>')
+  await writeFile(path.join(TEST_DIR, 'event.html'), '')
+  await writeFile(path.join(TEST_DIR, 'event', 'talk.html'), '<a href="../about/">About</a>')
+  await writeFile(
+    path.join(TEST_DIR, 'index.html'),
+    '<a href="/about/">1</a><a href="/event/">2</a><a href="/about/#team">3</a><a href="about/?a=1">4</a><iframe src="/about/"></iframe>',
+  )
+
+  const message = await expectFailure(checkLinks(TEST_DIR))
+  expect(message.split('\n').filter((line) => line.startsWith('- ')).sort()).toEqual([
+    '- ../about/ from .test-link-checker/event/talk.html -> missing .test-link-checker/about/index.html',
+    '- /about/ from .test-link-checker/index.html -> missing .test-link-checker/about/index.html',
+    '- /about/ from .test-link-checker/index.html -> missing .test-link-checker/about/index.html',
+    '- /about/#team from .test-link-checker/index.html -> missing .test-link-checker/about/index.html',
+    '- /event/ from .test-link-checker/index.html -> missing .test-link-checker/event/index.html',
+    '- about/?a=1 from .test-link-checker/index.html -> missing .test-link-checker/about/index.html',
+  ])
+})
+
+test('checkLinks - a trailing slash resolves to a directory index', async () => {
+  await mkdir(path.join(TEST_DIR, 'guides'), { recursive: true })
+  await writeFile(path.join(TEST_DIR, 'guides', 'index.html'), '<h2 id="knots">Knots</h2><a href="../">Up</a>')
+  await writeFile(
+    path.join(TEST_DIR, 'index.html'),
+    '<a href="/">1</a><a href="./">2</a><a href="/guides/#knots">3</a><a href="/guides">4</a><iframe src="/guides/"></iframe>',
+  )
+
+  await checkLinks(TEST_DIR)
+})
+
+test('checkLinks - translationSiblings does not count a trailing-slash link to a .html page', async () => {
+  await mkdir(path.join(TEST_DIR, 'fr'), { recursive: true })
+  await writeFile(path.join(TEST_DIR, 'about.html'), '<a href="/fr/about">FR</a>')
+  await writeFile(path.join(TEST_DIR, 'fr', 'about.html'), '<a href="https://example.com/about/">EN</a>')
+
+  const message = await expectFailure(
+    checkLinks(TEST_DIR, {
+      linkCheck: { translationSiblings: true },
+      translationGroups: new Map([['about', translatedPair()]]),
+      baseUrl: 'https://example.com',
+    }),
+  )
+  expect(message).toContain('- /about from')
+})

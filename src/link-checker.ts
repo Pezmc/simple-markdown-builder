@@ -44,6 +44,8 @@ function extractIdsFromHtml(html: string): Set<string> {
   return ids
 }
 
+// GitHub Pages answers "/about/" only from about/index.html, never from
+// about.html, so a trailing slash names the index file outright.
 function resolveInternalPath(href: string, fromFile: string, outputDir: string): string {
   const withoutHash = href.split('#')[0] ?? ''
   let withoutQuery = withoutHash.split('?')[0] ?? ''
@@ -52,6 +54,9 @@ function resolveInternalPath(href: string, fromFile: string, outputDir: string):
     withoutQuery = decodeURI(withoutQuery)
   } catch {
     // A malformed escape is resolved as written.
+  }
+  if (withoutQuery.endsWith('/')) {
+    withoutQuery += 'index.html'
   }
   
   if (withoutQuery.startsWith('/')) {
@@ -118,6 +123,12 @@ function browserPath(url: string, base: string, outputDir: string): string {
     }
   })
   return path.join(outputDir, ...segments)
+}
+
+// browserPath for a URL that names a page, where a trailing slash means its index.
+function browserPagePath(url: string, base: string, outputDir: string): string {
+  const resolved = browserPath(url, base, outputDir)
+  return new URL(url, base).pathname.endsWith('/') ? path.join(resolved, 'index.html') : resolved
 }
 
 // A srcset URL may itself contain commas (data: URLs), so candidates are split
@@ -290,9 +301,10 @@ export async function checkLinks(
         // diagram.png) is page-relative in a browser, but the site-root
         // reading the href check uses is also accepted.
         const pagePath = path.relative(resolvedOutputDir, file).split(path.sep).join('/')
+        const resolve = isPage ? browserPagePath : browserPath
         const candidates = [
-          ...(url.startsWith('/') ? [] : [browserPath(url, `${SITE}${pagePath}`, resolvedOutputDir)]),
-          browserPath(url, SITE, resolvedOutputDir),
+          ...(url.startsWith('/') ? [] : [resolve(url, `${SITE}${pagePath}`, resolvedOutputDir)]),
+          resolve(url, SITE, resolvedOutputDir),
         ]
         let found = false
         for (const candidate of candidates) {
@@ -365,7 +377,7 @@ async function findMissingSiblingLinks(
         // Resolved from the containing page as a browser would: on
         // fr/about.html, "about" is a self-link, not the English page.
         const pagePath = path.relative(outputDir, plan.outputPath).split(path.sep).join('/')
-        const { targetFile } = await findTargetFile(browserPath(local, `${SITE}${pagePath}`, outputDir))
+        const { targetFile } = await findTargetFile(browserPagePath(local, `${SITE}${pagePath}`, outputDir))
         if (targetFile) {
           linked.add(path.normalize(targetFile))
         }
